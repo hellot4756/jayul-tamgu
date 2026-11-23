@@ -104,6 +104,12 @@
   .badge{display:inline-block;background:#c0392b;color:#fff;border-radius:10px;padding:1px 7px;font-size:12px}
   .badge.ok{background:#888}
   .pasterow{background:#fdecea}
+  .fbov{position:fixed;inset:0;background:rgba(20,30,50,.72);z-index:200;display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto}
+  .fbbox{background:#fffbe6;border:4px solid #e0a100;border-radius:14px;max-width:560px;width:100%;padding:20px 22px;box-shadow:0 8px 30px rgba(0,0,0,.4)}
+  .fbbox h2{margin:0 0 4px;font-size:21px;color:#9a5b00}
+  .fbitem{background:#fff;border:1px solid #f0d58a;border-radius:8px;padding:10px 12px;margin:8px 0;white-space:pre-wrap;word-break:break-word;font-size:16px;line-height:1.6}
+  .fbitem small{display:block;color:#999;margin-bottom:3px}
+  .fbnew{background:#e53935;color:#fff;border-radius:10px;padding:0 6px;font-size:11px;margin-left:3px}
   .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;overflow:auto;padding:20px}
   .modal .box{background:#fff;max-width:940px;margin:0 auto;border-radius:10px;padding:14px}
   @media print{
@@ -566,7 +572,8 @@ function logout(expired){
 
 // ───────── 학생 화면 ─────────
 function studentToolbar(){
-  return '<button class="primary" onclick="manualSave()" title="지금 바로 저장 (Ctrl+S)">💾 저장</button><span class="sep"></span><button onclick="cmd(\'bold\')"><b>B</b></button><button onclick="cmd(\'italic\')"><i>I</i></button><button onclick="cmd(\'underline\')"><u>U</u></button>' +
+  return '<button onclick="showMyFeedback()" title="선생님 피드백 다시 보기">📣 피드백</button><span class="sep"></span>' +
+    '<button class="primary" onclick="manualSave()" title="지금 바로 저장 (Ctrl+S)">💾 저장</button><span class="sep"></span><button onclick="cmd(\'bold\')"><b>B</b></button><button onclick="cmd(\'italic\')"><i>I</i></button><button onclick="cmd(\'underline\')"><u>U</u></button>' +
     '<select onchange="if(this.value){cmd(\'foreColor\',this.value);} this.selectedIndex=0"><option value="">글자색</option><option value="#000000">검정</option><option value="#c0392b">빨강</option><option value="#1f5fbf">파랑</option><option value="#1e8449">초록</option></select>' +
     '<button onclick="cmd(\'hiliteColor\',\'#fff176\')">형광펜</button><button onclick="cmd(\'hiliteColor\',\'transparent\')">형광펜 지우기</button>' +
     '<span class="sep"></span><button onclick="cmd(\'insertUnorderedList\')">• 목록</button><button onclick="cmd(\'insertOrderedList\')">1. 목록</button>' +
@@ -578,6 +585,17 @@ function studentToolbar(){
 }
 function startStudent(r){
   $('btnOut').style.display = ''; $('title').textContent = CFG.short + ' · ' + r.name;
+  // 읽지 않은 선생님 피드백이 있으면, 확인할 때까지 화면 전체를 덮어서 먼저 보여 줍니다.
+  if (!r.__fbChecked){
+    api('myFeedback', []).then(function(j){
+      r.__fbChecked = true;
+      var un = (j.ok && j.r || []).filter(function(x){ return !x.ack; });
+      if (!un.length){ startStudent(r); return; }
+      showFeedbackGate(un, function(){ startStudent(r); });
+    }).catch(function(){ r.__fbChecked = true; startStudent(r); });
+    $('root').innerHTML = '<div class="card login"><p>불러오는 중…</p></div>';
+    return;
+  }
   var acts = r.acts.split('').filter(Boolean);
   if (!acts.length){
     $('root').innerHTML = '<div class="card"><h3 style="margin-top:0">아직 활동이 지정되지 않았어요</h3><p>선생님이 내가 할 활동을 지정하면 이 화면에 보고서 양식이 나타납니다. 선생님께 말씀드려 주세요.</p></div>';
@@ -605,6 +623,52 @@ function openAct(a){
 
 // ───────── 교사 화면 ─────────
 var OV = [], VIEWACT = '1', FILTER = '';
+function showFeedbackGate(list, done){
+  var top = list.reduce(function(m, x){ return Math.max(m, x.n); }, 0);
+  var h = '<div class="fbov" id="fbov"><div class="fbbox"><h2>📣 선생님이 보낸 피드백이 있어요</h2><div class="small" style="margin-bottom:6px">꼼꼼히 읽고 아래 [확인했어요]를 눌러야 보고서를 쓸 수 있어요.</div>' +
+    list.slice().reverse().map(function(x){ return '<div class="fbitem"><small>' + esc(fmt(x.ts)) + '</small>' + esc(x.text) + '</div>'; }).join('') +
+    '<p style="text-align:center;margin:12px 0 0"><button class="btn" id="fbok" style="font-size:17px;padding:10px 26px">확인했어요</button></p></div></div>';
+  var d = document.createElement('div'); d.innerHTML = h; document.body.appendChild(d.firstChild);
+  $('fbok').onclick = function(){
+    $('fbok').disabled = true;
+    api('ackFeedback', [top]).then(function(j){
+      if (j && j.ok){ var o = $('fbov'); if (o) o.remove(); done(); }
+      else { $('fbok').disabled = false; alert((j && j.error) || '저장하지 못했어요. 다시 눌러 주세요.'); }
+    });
+  };
+}
+function showMyFeedback(){
+  call('myFeedback', [], function(list){
+    var h = '<div class="fbov" id="fbov2"><div class="fbbox"><h2>📣 선생님 피드백</h2>' +
+      (list.length ? list.map(function(x){ return '<div class="fbitem"><small>' + esc(fmt(x.ts)) + '</small>' + esc(x.text) + '</div>'; }).join('') : '<p>받은 피드백이 없어요.</p>') +
+      '<p style="text-align:center;margin:12px 0 0"><button class="btn" onclick="document.getElementById(\'fbov2\').remove()">닫기</button></p></div></div>';
+    var d = document.createElement('div'); d.innerHTML = h; document.body.appendChild(d.firstChild);
+  });
+}
+function openFeedback(id){
+  var st = OV.filter(function(s){ return s.id === id; })[0] || {};
+  call('listFeedback', [id], function(list){
+    MODE = ''; DOC = null; $('tb').style.display = 'none';
+    var h = teacherTabs('ov') + '<div class="card"><button class="btn sub" onclick="loadOverview()">← 목록</button> <b>' + esc(id) + ' ' + esc(st.name || '') + ' · 피드백 보내기</b>' +
+      '<p class="small">보낸 피드백은 이 학생이 다음에 접속할 때 화면 전체에 먼저 나타나고, [확인했어요]를 눌러야 보고서를 쓸 수 있습니다.</p>' +
+      '<textarea id="fbtext" rows="5" maxlength="1500" style="width:100%;box-sizing:border-box;font:inherit;padding:8px" placeholder="학생에게 전할 피드백을 쓰세요 (1500자 이내)"></textarea>' +
+      '<p><button class="btn" onclick="sendFb(\'' + esc(id) + '\')">피드백 보내기</button></p><h4 style="margin:12px 0 4px">보낸 피드백</h4>' +
+      (list.length ? list.map(function(x){
+        return '<div class="fbitem"><small>' + esc(fmt(x.ts)) + ' · ' + (x.ack ? '<span style="color:#2e7d32">읽음 ' + esc(fmt(x.ack)) + '</span>' : '<span style="color:#c62828">아직 안 읽음</span>') +
+          ' · <a href="#" onclick="delFb(\'' + esc(id) + '\',' + x.n + ');return false">삭제</a></small>' + esc(x.text) + '</div>';
+      }).join('') : '<p class="small">아직 보낸 피드백이 없어요.</p>') + '</div>';
+    $('root').innerHTML = h;
+  });
+}
+function sendFb(id){
+  var t = $('fbtext').value.trim();
+  if (!t){ alert('피드백 내용을 입력해 주세요.'); return; }
+  call('sendFeedback', [id, t], function(){ toast('보냈어요'); openFeedback(id); });
+}
+function delFb(id, n){
+  if (!confirm('이 피드백을 삭제할까요? (학생이 아직 안 읽었다면 학생에게도 보이지 않게 됩니다)')) return;
+  call('deleteFeedback', [id, n], function(){ openFeedback(id); });
+}
 function teacherTabs(cur){
   return '<div class="tabs noprint"><button class="' + (cur === 'ov' ? 'on' : '') + '" onclick="loadOverview()">학생 현황·활동 지정</button>' +
     '<button class="' + (cur === 'roster' ? 'on' : '') + '" onclick="openRoster()">명단·개인 코드</button>' +
@@ -627,10 +691,11 @@ function renderOverview(){
     '<select id="bulk" style="width:auto;display:inline-block">' + (CFG.acts.length > 1 ? '<option value="1">활동 1</option><option value="2">활동 2</option><option value="12">활동 1·2 둘 다</option>' : '<option value="1">지정</option>') + '<option value="">미지정</option></select> ' +
     '<button class="btn" onclick="bulkAct()">으로 지정</button> <button class="btn sub" onclick="loadOverview()">새로고침</button></p>' +
     '<p class="small">칸을 누르면 학생의 보고서와 수정 이력이 열립니다. 붉은 칸은 붙여넣은 글자 수가 작성 글자 수의 50% 이상인 문서입니다(참고용).</p>' +
-    '<div style="overflow-x:auto"><table class="ov"><tr><th>학번</th><th>별칭</th><th>지정 활동</th>' + CFG.acts.map(function(a){ return '<th>' + (CFG.acts.length > 1 ? '활동 ' + a + ' ' : '') + '보고서</th>'; }).join('') + '</tr>';
+    '<div style="overflow-x:auto"><table class="ov"><tr><th>학번</th><th>별칭</th><th>지정 활동</th><th>피드백</th>' + CFG.acts.map(function(a){ return '<th>' + (CFG.acts.length > 1 ? '활동 ' + a + ' ' : '') + '보고서</th>'; }).join('') + '</tr>';
   list.forEach(function(s){
     h += '<tr><td class="n">' + esc(s.id) + '</td><td class="n">' + esc(s.name) + '</td><td><select onchange="setOne(\'' + esc(s.id) + '\',this.value)" style="width:auto">' +
-      (CFG.acts.length > 1 ? ['', '1', '2', '12'] : ['', '1']).map(function(v){ return '<option value="' + v + '"' + (s.acts === v ? ' selected' : '') + '>' + actLabel(v) + '</option>'; }).join('') + '</select></td>';
+      (CFG.acts.length > 1 ? ['', '1', '2', '12'] : ['', '1']).map(function(v){ return '<option value="' + v + '"' + (s.acts === v ? ' selected' : '') + '>' + actLabel(v) + '</option>'; }).join('') + '</select></td>' +
+      '<td><button class="btn sub" onclick="openFeedback(\'' + esc(s.id) + '\')">💬' + (s.fb && s.fb[0] ? ' ' + s.fb[0] : '') + '</button>' + (s.fb && s.fb[1] ? '<span class="fbnew">안 읽음 ' + s.fb[1] + '</span>' : '') + '</td>';
     CFG.acts.forEach(function(a){
       var d = s.docs[a];
       if (!d){ h += '<td style="color:#bbb">' + (s.acts.indexOf(a) >= 0 ? '시작 전' : '-') + '</td>'; return; }
