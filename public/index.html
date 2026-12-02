@@ -572,7 +572,7 @@ function logout(expired){
 
 // ───────── 학생 화면 ─────────
 function studentToolbar(){
-  return '<button onclick="showMyFeedback()" title="선생님 피드백 다시 보기">📣 피드백</button><span class="sep"></span>' +
+  return '<button onclick="showMyFeedback()" title="선생님 피드백 다시 보기">📣 피드백</button><button id="seBtn" style="display:none" onclick="showSelfEval()" title="내 자기평가서와 연결 팁 보기">📋 내 자기평가서</button><span class="sep"></span>' +
     '<button class="primary" onclick="manualSave()" title="지금 바로 저장 (Ctrl+S)">💾 저장</button><span class="sep"></span><button onclick="cmd(\'bold\')"><b>B</b></button><button onclick="cmd(\'italic\')"><i>I</i></button><button onclick="cmd(\'underline\')"><u>U</u></button>' +
     '<select onchange="if(this.value){cmd(\'foreColor\',this.value);} this.selectedIndex=0"><option value="">글자색</option><option value="#000000">검정</option><option value="#c0392b">빨강</option><option value="#1f5fbf">파랑</option><option value="#1e8449">초록</option></select>' +
     '<button onclick="cmd(\'hiliteColor\',\'#fff176\')">형광펜</button><button onclick="cmd(\'hiliteColor\',\'transparent\')">형광펜 지우기</button>' +
@@ -607,7 +607,7 @@ function startStudent(r){
   var tabs = acts.length > 1 ? '<div class="tabs">' + acts.map(function(a){ return '<button id="at' + a + '" onclick="openAct(\'' + a + '\')">활동 ' + a + ' 보고서</button>'; }).join('') + '</div>' : '';
   $('root').innerHTML = tabs + '<div class="note">연한 파란색 칸에 글을 쓰세요. 칸을 누르면 파란 테두리가 진해집니다. 회색 글자는 안내문과 예시이고, 파란 칸에만 쓸 수 있어요. 내용은 자동으로 저장됩니다. 다른 곳에서 복사해 붙여넣으면 그 기록이 선생님께 보입니다. 내 말로 직접 쓰고, 자료의 문장은 원문 칸에만 옮겨 적으세요. 이미지는 [이미지 넣기]나 붙여넣기(캡처)로 넣을 수 있어요.</div><div class="page"><div id="doc"></div></div>';
   DOC = $('doc');
-  openAct(acts[0]);
+  openAct(acts[0]); initSelfEvalBtn();
 }
 function openAct(a){
   var go = function(){
@@ -623,6 +623,49 @@ function openAct(a){
 
 // ───────── 교사 화면 ─────────
 var OV = [], VIEWACT = '1', FILTER = '';
+var SE_Q = ['수업 태도 평가','그렇게 평가한 이유','가장 흥미로웠던 수업','흥미를 느낀 이유','더 알고 싶은 내용·탐구하고 싶은 내용','가장 어려웠던 수업','어려웠던 점','어려움을 극복한 방법(또는 앞으로의 노력)','교과서 탐구활동 발표 여부','맡았던 발표 과제의 주제·핵심 내용','발표 준비 중 잘 설명하려 했던/어려웠던 부분','발표 준비와 실제 발표 방법','발표에 대한 자기 평가(잘한 점·아쉬운 점)','국어 문법을 배우며 든 생각과 국어생활 성찰','문법에 대해 더 찾아보고 싶은 것','가장 기억에 남는 수업과 이유','국어 문법을 배우는 이유','문법 공부 방법과 느낀 점'];
+var SE_G = [['🙋 수업 태도',[0,1]],['✨ 흥미를 느낀 수업',[2,3,4]],['💪 어려웠던 수업',[5,6,7]],['🎤 탐구활동 발표',[8,9,10,11,12]],['📚 국어 문법과 국어생활',[13,14,15,16,17]]];
+function uploadSE(inp){
+  var f = inp.files && inp.files[0]; if (!f) return;
+  var rd = new FileReader();
+  rd.onload = function(){
+    var rows; try { rows = JSON.parse(rd.result); } catch(e){ alert('파일을 읽지 못했어요. 안내받은 .json 파일이 맞는지 확인해 주세요.'); inp.value = ''; return; }
+    if (!Array.isArray(rows) || !rows.length){ alert('올릴 내용이 없는 파일이에요.'); inp.value = ''; return; }
+    var saved = 0, skipped = 0, i = 0;
+    (function next(){
+      if (i >= rows.length){ inp.value = ''; toast('저장 ' + saved + '명 · 건너뜀 ' + skipped + '명(내 명단에 없는 학번)'); loadOverview(); return; }
+      var chunk = rows.slice(i, i + 10); i += 10; setStatus('올리는 중… ' + Math.min(i, rows.length) + '/' + rows.length);
+      call('selfEvalImport', [chunk], function(r){ saved += r.saved; skipped += r.skipped; next(); }, function(m){ alert(m); inp.value = ''; setStatus(''); });
+    })();
+  };
+  rd.readAsText(f, 'utf-8');
+}
+function showSelfEval(){
+  call('mySelfEval', [], function(e){
+    if (!e) return;
+    var h = '<div class="fbov" id="seov" style="align-items:flex-start"><div class="fbbox" style="background:#fff;border-color:#2f4b7c;max-width:760px;margin:18px auto">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center"><h2 style="color:#2f4b7c">📋 내 화법과 언어 자기평가서</h2><button class="btn" onclick="document.getElementById(\'seov\').remove()">닫기</button></div>' +
+      '<p class="small" style="margin:0 0 8px">지난 학기에 내가 쓴 기록이에요. 읽기만 할 수 있어요. 주제탐구와 이어지는 점을 찾아보세요.</p>';
+    if (e.tips && e.tips.length){
+      h += '<div style="background:#fffbe6;border:2px solid #e0a100;border-radius:10px;padding:10px 14px;margin:8px 0"><b style="color:#9a5b00">💡 주제탐구와 연결해 볼 만한 점</b>' +
+        (e.one ? '<div style="margin:4px 0 6px;color:#555">' + esc(e.one) + '</div>' : '') +
+        '<ol style="margin:4px 0 0;padding-left:20px;line-height:1.65">' + e.tips.map(function(t){ return '<li style="margin-bottom:6px">' + esc(t) + '</li>'; }).join('') + '</ol></div>';
+    }
+    SE_G.forEach(function(g){
+      var items = g[1].filter(function(i){ var v = (e.a[i] || '').trim(); return v && v !== '.' && v !== '..'; });
+      if (!items.length) return;
+      h += '<h3 style="margin:14px 0 4px;color:#2f4b7c;border-bottom:2px solid #dbe4f3;padding-bottom:3px">' + g[0] + '</h3>';
+      items.forEach(function(i){ h += '<div style="margin:6px 0"><div class="small" style="color:#6b7a99;font-weight:bold">' + esc(SE_Q[i]) + '</div><div style="background:#f6f8fc;border-radius:6px;padding:7px 10px;white-space:pre-wrap;word-break:break-word;line-height:1.6;user-select:text">' + esc(e.a[i]) + '</div></div>'; });
+    });
+    h += '</div></div>';
+    var d = document.createElement('div'); d.innerHTML = h; document.body.appendChild(d.firstChild);
+  });
+}
+function initSelfEvalBtn(){
+  api('mySelfEval', []).then(function(j){
+    if (j && j.ok && j.r && $('seBtn')) $('seBtn').style.display = '';
+  }).catch(function(){});
+}
 function showFeedbackGate(list, done){
   var top = list.reduce(function(m, x){ return Math.max(m, x.n); }, 0);
   var h = '<div class="fbov" id="fbov"><div class="fbbox"><h2>📣 선생님이 보낸 피드백이 있어요</h2><div class="small" style="margin-bottom:6px">꼼꼼히 읽고 아래 [확인했어요]를 눌러야 보고서를 쓸 수 있어요.</div>' +
@@ -690,6 +733,7 @@ function renderOverview(){
     '<button class="btn sub" onclick="FILTER=$(\'flt\').value.trim();renderOverview()">걸러 보기</button> 보이는 ' + list.length + '명을 ' +
     '<select id="bulk" style="width:auto;display:inline-block">' + (CFG.acts.length > 1 ? '<option value="1">활동 1</option><option value="2">활동 2</option><option value="12">활동 1·2 둘 다</option>' : '<option value="1">지정</option>') + '<option value="">미지정</option></select> ' +
     '<button class="btn" onclick="bulkAct()">으로 지정</button> <button class="btn sub" onclick="loadOverview()">새로고침</button></p>' +
+    '<p class="small">📋 자기평가서(읽기 전용): ' + OV.filter(function(s){ return s.se; }).length + '명 등록됨 · <label class="btn sub" style="cursor:pointer;display:inline-block">자기평가서 파일 올리기<input type="file" accept=".json,application/json" style="display:none" onchange="uploadSE(this)"></label> <span class="small">(안내받은 .json 파일만 올릴 수 있어요. 올리면 내 명단 학생에게만 반영됩니다.)</span></p>' +
     '<p class="small">칸을 누르면 학생의 보고서와 수정 이력이 열립니다. 붉은 칸은 붙여넣은 글자 수가 작성 글자 수의 50% 이상인 문서입니다(참고용).</p>' +
     '<div style="overflow-x:auto"><table class="ov"><tr><th>학번</th><th>별칭</th><th>지정 활동</th><th>피드백</th>' + CFG.acts.map(function(a){ return '<th>' + (CFG.acts.length > 1 ? '활동 ' + a + ' ' : '') + '보고서</th>'; }).join('') + '</tr>';
   list.forEach(function(s){

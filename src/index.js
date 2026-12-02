@@ -110,6 +110,7 @@ const MAIN_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS snap (n INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, id TEXT NOT NULL, act TEXT NOT NULL, gz TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS fb (n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, ts INTEGER NOT NULL, text TEXT NOT NULL, ack INTEGER NOT NULL DEFAULT 0)`,
   `CREATE INDEX IF NOT EXISTS fb_id ON fb(id)`,
+  `CREATE TABLE IF NOT EXISTS se (id TEXT PRIMARY KEY, a TEXT NOT NULL, one TEXT NOT NULL DEFAULT '', tips TEXT NOT NULL DEFAULT '[]', upd INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS fails (k TEXT PRIMARY KEY, n INTEGER NOT NULL, until INTEGER NOT NULL)`,
 ];
 const IMG_SCHEMA = [
@@ -275,17 +276,19 @@ const API = {
   // ───────── 교사: 개요·활동 지정·문서 보기 ─────────
   async teacherOverview(c) {
     need(c, 'T'); const o = c.who.i;
-    const [ro, dk, im, fbs] = await c.db.batch([
+    const [ro, dk, im, fbs, ses] = await c.db.batch([
       c.db.prepare('SELECT id, name, acts FROM roster WHERE owner=? ORDER BY id').bind(o),
       c.db.prepare('SELECT d.id, d.act, d.len, d.upd, d.ver, d.pchars, d.pcount FROM docs d JOIN roster r ON r.id=d.id WHERE r.owner=?').bind(o),
       c.db.prepare(`SELECT l.id, l.act, COUNT(*) AS n FROM log l JOIN roster r ON r.id=l.id WHERE r.owner=? AND l.kind='이미지' GROUP BY l.id, l.act`).bind(o),
       c.db.prepare('SELECT f.id, COUNT(*) AS n, SUM(f.ack=0) AS un FROM fb f JOIN roster r ON r.id=f.id WHERE r.owner=? GROUP BY f.id').bind(o),
+      c.db.prepare('SELECT e.id FROM se e JOIN roster r ON r.id=e.id WHERE r.owner=?').bind(o),
     ]);
     const st = {};
     ro.results.forEach((r) => { st[r.id] = { id: r.id, name: r.name || '', acts: actsOf(r.acts), docs: {}, fb: [0, 0] }; });
     dk.results.forEach((r) => { const s = st[r.id]; if (s) s.docs[r.act] = { len: r.len, upd: r.upd, ver: r.ver, paste: r.pchars, pcount: r.pcount, imgs: 0 }; });
     im.results.forEach((r) => { const s = st[r.id]; if (s && s.docs[r.act]) s.docs[r.act].imgs = r.n; });
     fbs.results.forEach((r) => { const s = st[r.id]; if (s) s.fb = [r.n, r.un || 0]; });
+    ses.results.forEach((r) => { const s = st[r.id]; if (s) s.se = 1; });
     return Object.keys(st).map((k) => st[k]);
   },
   async setActs(c, ids, val) {
@@ -310,6 +313,32 @@ const API = {
     need(c, 'T'); id = String(id); await ownStudent(c, id);
     await c.db.prepare('DELETE FROM fb WHERE id=? AND n=?').bind(id, Number(n) || 0).run();
     return { ok: true };
+  },
+  // ───────── 자기평가서(읽기 전용) ─────────
+  // 교사가 만든 JSON 파일({id, a:[응답…], one, tips:[…]})을 교사 화면에서 올리면 본인 명단 학생 것만 저장합니다.
+  async selfEvalImport(c, rows) {
+    need(c, 'T');
+    const list = (Array.isArray(rows) ? rows : []).slice(0, 40);
+    const ids = list.map((r) => String(r && r.id || ''));
+    const own = new Set((await c.db.prepare('SELECT id FROM roster WHERE owner=? AND id IN (SELECT value FROM json_each(?))').bind(c.who.i, JSON.stringify(ids)).all()).results.map((r) => r.id));
+    const now = Date.now(); let saved = 0; const stmts = [];
+    list.forEach((r) => {
+      const id = String(r && r.id || '');
+      if (!own.has(id) || !Array.isArray(r.a)) return;
+      const a = r.a.slice(0, 40).map((x) => cut(String(x == null ? '' : x), 4000));
+      const tips = (Array.isArray(r.tips) ? r.tips : []).slice(0, 6).map((x) => cut(String(x || ''), 800));
+      stmts.push(c.db.prepare('INSERT INTO se(id,a,one,tips,upd) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET a=excluded.a, one=excluded.one, tips=excluded.tips, upd=excluded.upd')
+        .bind(id, JSON.stringify(a), cut(String(r.one || ''), 400), JSON.stringify(tips), now));
+      saved++;
+    });
+    if (stmts.length) await c.db.batch(stmts);
+    return { saved, skipped: list.length - saved };
+  },
+  async mySelfEval(c) {
+    need(c, 'S'); const row = await studentRow(c.db, c.who.i, c.who.v);
+    const e = await c.db.prepare('SELECT a, one, tips FROM se WHERE id=?').bind(row.id).first();
+    if (!e) return null;
+    return { a: JSON.parse(e.a), one: e.one, tips: JSON.parse(e.tips) };
   },
   async myFeedback(c) {
     need(c, 'S'); const row = await studentRow(c.db, c.who.i, c.who.v);
@@ -402,6 +431,7 @@ const API = {
     const [r] = await c.db.batch([
       c.db.prepare('DELETE FROM roster WHERE owner=? AND id IN (SELECT value FROM json_each(?))').bind(c.who.i, JSON.stringify(list)),
       c.db.prepare('DELETE FROM fb WHERE id IN (SELECT value FROM json_each(?)) AND id NOT IN (SELECT id FROM roster)').bind(JSON.stringify(list)),
+      c.db.prepare('DELETE FROM se WHERE id IN (SELECT value FROM json_each(?)) AND id NOT IN (SELECT id FROM roster)').bind(JSON.stringify(list)),
     ]);
     return r.meta.changes;
   },
