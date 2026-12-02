@@ -640,12 +640,18 @@ function uploadSE(inp){
   };
   rd.readAsText(f, 'utf-8');
 }
-function showSelfEval(){
-  call('mySelfEval', [], function(e){
-    if (!e) return;
+function showSelfEval(){ call('mySelfEval', [], function(e){ renderSE(e, ''); }); }
+function teacherSE(id){
+  var st = OV.filter(function(s){ return s.id === id; })[0] || {};
+  call('teacherSelfEval', [id], function(e){ renderSE(e, id + ' ' + (st.name || '')); });
+}
+function renderSE(e, who){
+  (function(){
+    if (!e){ alert('등록된 자기평가서가 없어요.'); return; }
+    var old = $('seov'); if (old) old.remove();
     var h = '<div class="fbov" id="seov" style="align-items:flex-start"><div class="fbbox" style="background:#fff;border-color:#2f4b7c;max-width:760px;margin:18px auto">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center"><h2 style="color:#2f4b7c">📋 내 화법과 언어 자기평가서</h2><button class="btn" onclick="document.getElementById(\'seov\').remove()">닫기</button></div>' +
-      '<p class="small" style="margin:0 0 8px">지난 학기에 내가 쓴 기록이에요. 읽기만 할 수 있어요. 주제탐구와 이어지는 점을 찾아보세요.</p>';
+      '<div style="display:flex;justify-content:space-between;align-items:center"><h2 style="color:#2f4b7c">📋 ' + (who ? esc(who) + ' · ' : '내 ') + '화법과 언어 자기평가서</h2><button class="btn" onclick="document.getElementById(\'seov\').remove()">닫기</button></div>' +
+      '<p class="small" style="margin:0 0 8px">' + (who ? '학생에게 보이는 화면과 같습니다(읽기 전용).' : '지난 학기에 내가 쓴 기록이에요. 읽기만 할 수 있어요. 주제탐구와 이어지는 점을 찾아보세요.') + '</p>';
     if (e.tips && e.tips.length){
       h += '<div style="background:#fffbe6;border:2px solid #e0a100;border-radius:10px;padding:10px 14px;margin:8px 0"><b style="color:#9a5b00">💡 주제탐구와 연결해 볼 만한 점</b>' +
         (e.one ? '<div style="margin:4px 0 6px;color:#555">' + esc(e.one) + '</div>' : '') +
@@ -659,7 +665,7 @@ function showSelfEval(){
     });
     h += '</div></div>';
     var d = document.createElement('div'); d.innerHTML = h; document.body.appendChild(d.firstChild);
-  });
+  })();
 }
 function initSelfEvalBtn(){
   api('mySelfEval', []).then(function(j){
@@ -739,7 +745,7 @@ function renderOverview(){
   list.forEach(function(s){
     h += '<tr><td class="n">' + esc(s.id) + '</td><td class="n">' + esc(s.name) + '</td><td><select onchange="setOne(\'' + esc(s.id) + '\',this.value)" style="width:auto">' +
       (CFG.acts.length > 1 ? ['', '1', '2', '12'] : ['', '1']).map(function(v){ return '<option value="' + v + '"' + (s.acts === v ? ' selected' : '') + '>' + actLabel(v) + '</option>'; }).join('') + '</select></td>' +
-      '<td><button class="btn sub" onclick="openFeedback(\'' + esc(s.id) + '\')">💬' + (s.fb && s.fb[0] ? ' ' + s.fb[0] : '') + '</button>' + (s.fb && s.fb[1] ? '<span class="fbnew">안 읽음 ' + s.fb[1] + '</span>' : '') + '</td>';
+      '<td><button class="btn sub" onclick="openFeedback(\'' + esc(s.id) + '\')">💬' + (s.fb && s.fb[0] ? ' ' + s.fb[0] : '') + '</button>' + (s.fb && s.fb[1] ? '<span class="fbnew">안 읽음 ' + s.fb[1] + '</span>' : '') + (s.se ? ' <button class="btn sub" title="자기평가서 보기" onclick="teacherSE(\'' + esc(s.id) + '\')">📋</button>' : '') + '</td>';
     CFG.acts.forEach(function(a){
       var d = s.docs[a];
       if (!d){ h += '<td style="color:#bbb">' + (s.acts.indexOf(a) >= 0 ? '시작 전' : '-') + '</td>'; return; }

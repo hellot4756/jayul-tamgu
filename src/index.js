@@ -334,6 +334,12 @@ const API = {
     if (stmts.length) await c.db.batch(stmts);
     return { saved, skipped: list.length - saved };
   },
+  async teacherSelfEval(c, id) {
+    need(c, 'T'); id = String(id); await ownStudent(c, id);
+    const e = await c.db.prepare('SELECT a, one, tips FROM se WHERE id=?').bind(id).first();
+    if (!e) return null;
+    return { a: JSON.parse(e.a), one: e.one, tips: JSON.parse(e.tips) };
+  },
   async mySelfEval(c) {
     need(c, 'S'); const row = await studentRow(c.db, c.who.i, c.who.v);
     const e = await c.db.prepare('SELECT a, one, tips FROM se WHERE id=?').bind(row.id).first();
