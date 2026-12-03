@@ -605,7 +605,7 @@ function startStudent(r){
   var tbEl = $('tb'); tbEl.style.display = 'flex'; tbEl.innerHTML = studentToolbar();
   [].forEach.call(tbEl.querySelectorAll('button,select'), function(b){ b.addEventListener('mousedown', function(e){ if (e.target.tagName !== 'SELECT') e.preventDefault(); }); });
   var tabs = acts.length > 1 ? '<div class="tabs">' + acts.map(function(a){ return '<button id="at' + a + '" onclick="openAct(\'' + a + '\')">활동 ' + a + ' 보고서</button>'; }).join('') + '</div>' : '';
-  $('root').innerHTML = tabs + '<div class="note">연한 파란색 칸에 글을 쓰세요. 칸을 누르면 파란 테두리가 진해집니다. 회색 글자는 안내문과 예시이고, 파란 칸에만 쓸 수 있어요. 내용은 자동으로 저장됩니다. 다른 곳에서 복사해 붙여넣으면 그 기록이 선생님께 보입니다. 내 말로 직접 쓰고, 자료의 문장은 원문 칸에만 옮겨 적으세요. 이미지는 [이미지 넣기]나 붙여넣기(캡처)로 넣을 수 있어요.</div><div class="page"><div id="doc"></div></div>';
+  $('root').innerHTML = '<div id="seBar" style="display:none;max-width:900px;margin:0 auto 10px"><button onclick="showSelfEval()" style="display:block;width:100%;box-sizing:border-box;background:linear-gradient(90deg,#2f4b7c,#4a6fb5);color:#fff;border:0;border-radius:10px;padding:13px 16px;font:inherit;font-size:17px;font-weight:bold;cursor:pointer;text-align:left;box-shadow:0 2px 6px rgba(0,0,0,.25)">📋 내 화법과 언어 자기평가서 보기 <span style="font-weight:normal;font-size:14px;opacity:.95">— 주제탐구와 연결할 점을 찾아보세요 (눌러서 열기)</span></button></div>' + tabs + '<div class="note">연한 파란색 칸에 글을 쓰세요. 칸을 누르면 파란 테두리가 진해집니다. 회색 글자는 안내문과 예시이고, 파란 칸에만 쓸 수 있어요. 내용은 자동으로 저장됩니다. 다른 곳에서 복사해 붙여넣으면 그 기록이 선생님께 보입니다. 내 말로 직접 쓰고, 자료의 문장은 원문 칸에만 옮겨 적으세요. 이미지는 [이미지 넣기]나 붙여넣기(캡처)로 넣을 수 있어요.</div><div class="page"><div id="doc"></div></div>';
   DOC = $('doc');
   openAct(acts[0]); initSelfEvalBtn();
 }
@@ -669,7 +669,7 @@ function renderSE(e, who){
 }
 function initSelfEvalBtn(){
   api('mySelfEval', []).then(function(j){
-    if (j && j.ok && j.r && $('seBtn')) $('seBtn').style.display = '';
+    if (j && j.ok && j.r){ if ($('seBtn')) $('seBtn').style.display = ''; if ($('seBar')) $('seBar').style.display = ''; }
   }).catch(function(){});
 }
 function showFeedbackGate(list, done){
