@@ -367,6 +367,15 @@ const API = {
     const hist = l.results.reverse().map((x) => [x.ts, x.kind, x.len, x.text]);
     return { html: doc.html || '', ver: doc.ver || 0, updated: doc.upd || 0, name: (ro.results[0] && ro.results[0].name) || '', hist };
   },
+  async teacherDocLite(c, id, act) { // PDF 일괄 받기용: 본문만 가볍게
+    need(c, 'T'); id = String(id); act = String(act);
+    await ownStudent(c, id);
+    const [d, ro] = await c.db.batch([
+      c.db.prepare('SELECT html FROM docs WHERE key=?').bind(id + '|' + act),
+      c.db.prepare('SELECT name FROM roster WHERE id=?').bind(id),
+    ]);
+    return { html: (d.results[0] && d.results[0].html) || '', name: (ro.results[0] && ro.results[0].name) || '' };
+  },
   async getSnapshot(c, n) {
     need(c, 'T');
     const r = await c.db.prepare('SELECT s.ts, s.gz FROM snap s JOIN roster r ON r.id=s.id WHERE s.n=? AND r.owner=?').bind(Number(n) || 0, c.who.i).first();

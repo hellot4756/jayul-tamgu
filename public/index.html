@@ -115,7 +115,7 @@
   @media print{
     @page{size:A4;margin:14mm}
     @page cards{size:A4;margin:8mm}
-    header,.tb,.noprint,.bar,.note,.tabs,#toast{display:none!important}
+    header,.tb,.noprint,.bar,.note,.tabs,#toast,#seBar,#seBtn{display:none!important}
     body{background:#fff}main{padding:0;max-width:none}
     .page{box-shadow:none;padding:0;margin:0;max-width:none;min-height:0}
     .doc{font-size:12px}
@@ -129,6 +129,13 @@
     .sheet{page:cards;width:auto;margin:0;box-shadow:none;page-break-after:always;break-after:page;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     .sheet:last-child{page-break-after:auto;break-after:auto}
   }
+  .bulkdoc{page-break-before:always;break-before:page}
+  .bulkdoc:first-of-type{page-break-before:auto;break-before:auto}
+  .bulkhead{font-weight:bold;font-size:13px;margin:0 0 6px;text-align:right;color:#444}
+  .pdfmode{background:#fff;color:#000;font-size:12px}
+  .pdfmode .doc.view .pasted,.pdfmode .doc mark.pasted{background:none!important}
+  .pdfmode .doc [data-ans]:empty::before{content:''!important}
+  .pdfmode .doc table tr{page-break-inside:avoid}
 </style>
 </head>
 <body>
@@ -740,6 +747,9 @@ function renderOverview(){
     '<select id="bulk" style="width:auto;display:inline-block">' + (CFG.acts.length > 1 ? '<option value="1">활동 1</option><option value="2">활동 2</option><option value="12">활동 1·2 둘 다</option>' : '<option value="1">지정</option>') + '<option value="">미지정</option></select> ' +
     '<button class="btn" onclick="bulkAct()">으로 지정</button> <button class="btn sub" onclick="loadOverview()">새로고침</button></p>' +
     '<p class="small">📋 자기평가서(읽기 전용): ' + OV.filter(function(s){ return s.se; }).length + '명 등록됨 · <label class="btn sub" style="cursor:pointer;display:inline-block">자기평가서 파일 올리기<input type="file" accept=".json,application/json" style="display:none" onchange="uploadSE(this)"></label> <span class="small">(안내받은 .json 파일만 올릴 수 있어요. 올리면 내 명단 학생에게만 반영됩니다.)</span></p>' +
+    '<p style="margin:8px 0"><b>📄 보고서 PDF 일괄 받기</b> ' + (CFG.acts.length > 1 ? '<select id="bpAct" style="width:auto;display:inline-block">' + CFG.acts.map(function(a){ return '<option value="' + a + '">활동 ' + a + '</option>'; }).join('') + '</select> ' : '') +
+    '<select id="bpMode" style="width:auto;display:inline-block"><option value="zip">학생별 개별 파일 (ZIP으로 묶어 받기)</option><option value="one">하나의 PDF로 묶기 (인쇄 창에서 PDF 저장)</option></select> ' +
+    '<button class="btn" onclick="bulkPdf()">받기</button> <span class="small">위의 반 버튼·걸러 보기로 보이는 학생 중, 보고서를 쓴 학생만 담깁니다.</span></p>' +
     '<p class="small">칸을 누르면 학생의 보고서와 수정 이력이 열립니다. 붉은 칸은 붙여넣은 글자 수가 작성 글자 수의 50% 이상인 문서입니다(참고용).</p>' +
     '<div style="overflow-x:auto"><table class="ov"><tr><th>학번</th><th>별칭</th><th>지정 활동</th><th>피드백</th>' + CFG.acts.map(function(a){ return '<th>' + (CFG.acts.length > 1 ? '활동 ' + a + ' ' : '') + '보고서</th>'; }).join('') + '</tr>';
   list.forEach(function(s){
@@ -760,6 +770,97 @@ function renderOverview(){
   h += '</table></div></div>';
   $('root').innerHTML = h;
 }
+
+// ───────── 보고서 PDF 일괄 받기 ─────────
+var LIBP = {};
+function loadScript(src, cb, err){
+  if (LIBP[src] === 'ok') return cb();
+  var t = document.createElement('script'); t.src = src;
+  t.onload = function(){ LIBP[src] = 'ok'; cb(); }; t.onerror = function(){ err && err(); };
+  document.head.appendChild(t);
+}
+function fetchBulk(list, act, prog, done){
+  var out = [], i = 0;
+  (function next(){
+    if (i >= list.length) return done(out);
+    var s = list[i++]; prog(i, list.length, '불러오는 중');
+    call('teacherDocLite', [s.id, act], function(r){
+      if (r && r.html && r.html.replace(/<[^>]*>/g, '').trim().length) out.push({ id: s.id, name: r.name || s.name || '', html: r.html });
+      next();
+    }, function(){ next(); });
+  })();
+}
+function waitImgs(root, cb){
+  var tries = 0;
+  (function chk(){
+    var w = [].some.call(root.querySelectorAll('img'), function(im){ return !im.complete || !im.src; });
+    if (!w || tries++ > 60) return cb();
+    setTimeout(chk, 300);
+  })();
+}
+function bulkPdf(){
+  var list = OV.filter(function(s){ return !FILTER || s.id.indexOf(FILTER) === 0; });
+  var act = $('bpAct') ? $('bpAct').value : CFG.acts[0];
+  var mode = $('bpMode').value;
+  list = list.filter(function(s){ return s.docs[act]; });
+  if (!list.length){ alert('보고서를 쓴 학생이 없습니다.'); return; }
+  if (!confirm(list.length + '명의 보고서를 ' + (mode === 'zip' ? '학생별 PDF 파일(ZIP)' : '하나의 PDF') + '로 만들까요?\n(학생 수가 많으면 몇 분 걸릴 수 있어요. 창을 닫지 마세요.)')) return;
+  var prog = function(n, m, what){ setStatus(what + ' ' + n + '/' + m); };
+  fetchBulk(list, act, prog, function(docs){
+    if (!docs.length){ setStatus(''); alert('내용이 있는 보고서가 없습니다.'); return; }
+    if (mode === 'one') bulkOne(docs, act); else bulkZip(docs, act);
+  });
+}
+function bulkOne(docs, act){
+  var h = '<div class="noprint card"><button class="btn sub" onclick="loadOverview()">← 목록으로</button> <button class="btn" onclick="window.print()">인쇄 / PDF 저장 (' + docs.length + '명)</button> ' +
+    '<span class="small">인쇄 창에서 대상을 [PDF로 저장]으로 고르면 한 파일로 저장됩니다. 학생마다 새 쪽에서 시작해요.</span></div><div id="bulkRoot"></div>';
+  $('root').innerHTML = h;
+  var root = $('bulkRoot');
+  docs.forEach(function(d){
+    var w = document.createElement('div'); w.className = 'bulkdoc';
+    w.innerHTML = '<div class="bulkhead">' + esc(d.id) + ' ' + esc(d.name) + (CFG.acts.length > 1 ? ' · 활동 ' + esc(act) : '') + '</div>';
+    var el = document.createElement('div'); w.appendChild(el); root.appendChild(w);
+    mountDoc(el, d.html, 'view');
+  });
+  setStatus('이미지 불러오는 중…');
+  waitImgs(root, function(){ setStatus(''); window.scrollTo(0, 0); toast('준비됐어요. [인쇄 / PDF 저장]을 눌러 주세요'); });
+}
+function bulkZip(docs, act){
+  setStatus('PDF 도구 불러오는 중…');
+  var fail = function(){ setStatus(''); alert('PDF 도구를 불러오지 못했어요. 인터넷 연결을 확인하거나 [하나의 PDF로 묶기]를 이용해 주세요.'); };
+  loadScript('/vendor/html2pdf.bundle.min.js', function(){
+    loadScript('/vendor/jszip.min.js', function(){
+      var zip = new JSZip(), i = 0, stage = document.createElement('div');
+      stage.style.cssText = 'position:fixed;left:-10000px;top:0;width:700px';
+      document.body.appendChild(stage);
+      (function next(){
+        if (i >= docs.length){
+          document.body.removeChild(stage); setStatus('압축하는 중…');
+          zip.generateAsync({ type: 'blob' }).then(function(b){
+            var a = document.createElement('a'); a.href = URL.createObjectURL(b);
+            a.download = '보고서' + (CFG.acts.length > 1 ? '_활동' + act : '') + '_' + docs.length + '명.zip';
+            document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+            setStatus(''); toast('✓ ' + docs.length + '명 PDF를 받았어요');
+          });
+          return;
+        }
+        var d = docs[i++]; setStatus('PDF 만드는 중 ' + i + '/' + docs.length);
+        stage.innerHTML = '';
+        var inner = document.createElement('div'); inner.className = 'pdfmode'; inner.style.cssText = 'width:700px;background:#fff;padding:0';
+        inner.innerHTML = '<div class="bulkhead">' + esc(d.id) + ' ' + esc(d.name) + '</div>';
+        var el = document.createElement('div'); inner.appendChild(el); stage.appendChild(inner); mountDoc(el, d.html, 'view');
+        waitImgs(stage, function(){
+          var fname = (d.id + (d.name ? '_' + d.name : '')).replace(/[\\\/:*?"<>|\s]+/g, '_') + '.pdf';
+          html2pdf().set({ margin: [10, 10, 10, 10], image: { type: 'jpeg', quality: 0.92 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#fff' },
+            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }, pagebreak: { mode: ['css', 'legacy'], avoid: 'tr' } })
+            .from(inner).outputPdf('blob').then(function(b){ zip.file(fname, b); setTimeout(next, 30); })
+            .catch(function(){ zip.file(fname.replace('.pdf', '_실패.txt'), 'PDF 생성 실패'); setTimeout(next, 30); });
+        });
+      })();
+    }, fail);
+  }, fail);
+}
+
 function setOne(id, val){
   call('setActs', [[id], val], function(){
     OV.forEach(function(s){ if (s.id === id) s.acts = val; });
