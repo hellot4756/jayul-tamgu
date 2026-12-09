@@ -131,6 +131,9 @@
   }
   .bulkdoc{page-break-before:always;break-before:page}
   .bulkdoc:first-of-type{page-break-before:auto;break-before:auto}
+  .pdfmode{background:#fff;color:#000;font-size:12px}
+  .pdfmode .doc [data-ans]:empty::before{content:''!important}
+  .pdfmode table tr{page-break-inside:avoid}
   .bulkhead{font-weight:bold;font-size:13px;margin:0 0 6px;text-align:right;color:#444}
 </style>
 </head>
@@ -524,6 +527,44 @@ function whenImagesReady(cb){
     setTimeout(chk, 300);
   })();
 }
+
+// ───────── 내 보고서 PDF 파일로 받기 (폰·태블릿 포함) ─────────
+var SINFO = { id: '', name: '' }, PDFBUSY = false;
+function loadPdfLib(cb, err){
+  if (window.html2pdf) return cb();
+  var t = document.createElement('script'); t.src = '/vendor/html2pdf.bundle.min.js';
+  t.onload = cb; t.onerror = err; document.head.appendChild(t);
+}
+function downloadPdf(){
+  if (!DOC || PDFBUSY) return;
+  PDFBUSY = true; setStatus('PDF 만드는 중…');
+  var done = function(msg){ PDFBUSY = false; setStatus(msg || ''); };
+  var run = function(){
+    loadPdfLib(function(){
+      var stage = document.createElement('div');
+      stage.style.cssText = 'position:fixed;left:-10000px;top:0;width:700px';
+      var inner = document.createElement('div'); inner.className = 'pdfmode'; inner.style.cssText = 'width:700px;background:#fff';
+      var act = S.act, multi = (CFG.acts || []).length > 1;
+      inner.innerHTML = '<div class="bulkhead">' + esc(SINFO.id) + ' ' + esc(SINFO.name) + (multi ? ' · 활동 ' + esc(act) : '') + '</div>';
+      var el = document.createElement('div'); el.className = 'doc view'; el.innerHTML = DOC.innerHTML; inner.appendChild(el); stage.appendChild(inner); document.body.appendChild(stage);
+      [].forEach.call(el.querySelectorAll('[contenteditable]'), function(n){ n.removeAttribute('contenteditable'); });
+      waitImgs(stage, function(){
+        var fname = ((SINFO.id || '') + '_' + (SINFO.name || '') + '_보고서' + (multi ? '_활동' + act : '')).replace(/[\\\/:*?"<>|\s]+/g, '_') + '.pdf';
+        html2pdf().set({ margin: [10, 10, 10, 10], image: { type: 'jpeg', quality: 0.92 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#fff' },
+          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }, pagebreak: { mode: ['css', 'legacy'], avoid: 'tr' } })
+          .from(inner).outputPdf('blob').then(function(b){
+            document.body.removeChild(stage);
+            var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = fname;
+            document.body.appendChild(a); a.click();
+            setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 6000);
+            done(''); toast('✓ PDF 파일을 받았어요 (' + fname + ')');
+          }).catch(function(){ try { document.body.removeChild(stage); } catch(e){} done(''); alert('PDF를 만들지 못했어요. 컴퓨터에서는 [🖨 인쇄]를 이용해 주세요.'); });
+      });
+    }, function(){ done(''); alert('PDF 도구를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.'); });
+  };
+  if (MODE === 'student') flush(run); else run();
+}
+
 function printDoc(){
   if (!DOC) return;
   var go = function(){
@@ -584,7 +625,7 @@ function studentToolbar(){
     '<span class="sep"></span><button onclick="insertTable()">표 넣기</button><button onclick="tableOp(\'addRow\')">줄＋</button><button onclick="tableOp(\'delRow\')">줄－</button><button onclick="tableOp(\'addCol\')">칸＋</button><button onclick="tableOp(\'delCol\')">칸－</button>' +
     '<span class="sep"></span><button onclick="pickImage()">이미지 넣기</button>' +
     '<span class="sep"></span><button onclick="cmd(\'undo\')">↶ 되돌리기</button><button onclick="cmd(\'redo\')">↷ 다시</button>' +
-    '<span class="sep"></span><button onclick="printDoc()" title="내 보고서를 PDF로 저장">📄 PDF로 저장</button>';
+    '<span class="sep"></span><button class="primary" onclick="downloadPdf()" title="내 보고서를 PDF 파일로 바로 내려받기 (폰·태블릿 가능)">📥 PDF 파일 받기</button><button onclick="printDoc()" title="인쇄 창으로 PDF 저장 (컴퓨터)">🖨 인쇄</button>';
 }
 function startStudent(r){
   $('btnOut').style.display = ''; $('title').textContent = CFG.short + ' · ' + r.name;
@@ -604,7 +645,7 @@ function startStudent(r){
     $('root').innerHTML = '<div class="card"><h3 style="margin-top:0">아직 활동이 지정되지 않았어요</h3><p>선생님이 내가 할 활동을 지정하면 이 화면에 보고서 양식이 나타납니다. 선생님께 말씀드려 주세요.</p></div>';
     return;
   }
-  MODE = 'student';
+  MODE = 'student'; SINFO = { id: r.id || '', name: r.name || '' };
   var tbEl = $('tb'); tbEl.style.display = 'flex'; tbEl.innerHTML = studentToolbar();
   [].forEach.call(tbEl.querySelectorAll('button,select'), function(b){ b.addEventListener('mousedown', function(e){ if (e.target.tagName !== 'SELECT') e.preventDefault(); }); });
   var tabs = acts.length > 1 ? '<div class="tabs">' + acts.map(function(a){ return '<button id="at' + a + '" onclick="openAct(\'' + a + '\')">활동 ' + a + ' 보고서</button>'; }).join('') + '</div>' : '';
